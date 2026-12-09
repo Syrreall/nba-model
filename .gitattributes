@@ -1,2 +1,2 @@
-# Count notebooks as documentation so GitHub reports the project language as Python
-*.ipynb linguist-documentation
+# Leave notebooks out of GitHub's language count so the project is labeled Python
+*.ipynb linguist-detectable=false
