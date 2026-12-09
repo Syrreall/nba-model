@@ -1,0 +1,2 @@
+# Count notebooks as documentation so GitHub reports the project language as Python
+*.ipynb linguist-documentation
