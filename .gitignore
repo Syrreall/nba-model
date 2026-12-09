@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data (rebuilt by the pipeline; never commit raw pulls or API keys)
+data/raw/
+data/processed/
+data/odds/
+data/tracking/
+reports/tracking/
+*.env
+.env
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
