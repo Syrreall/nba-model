@@ -35,6 +35,8 @@ The honest result is the portfolio point: the pipeline is leak-free and walk-for
 ```bash
 python scripts/daily_ev.py               # refresh data, game odds (3 credits), +EV table, log
 python scripts/daily_props.py --games 2  # player props for the next 2 games (4 credits a game), log
+python scripts/slip.py                   # best slip: +EV bets ranked, with quarter-Kelly stakes
+python scripts/slip.py --check "ORL -8.5" "DAL ML" --price +260   # is this parlay worth it?
 python scripts/log_bet.py --date 2026-12-10 --matchup "NYK @ CHA" --market spreads --side NYK --line -4.5 --price -110
 python scripts/track.py                  # next day: grade bets and logged lines, ROI, CLV, charts
 ```
@@ -222,6 +224,13 @@ Every player-game gets pre-game features: recent averages and per-minute rates, 
 
 **Live:** `scripts/daily_props.py` pulls points/rebounds/assists/threes props for the next few games (4 API credits a game), projects every roster player with under a 50% chance of missing per the latest injury report, and compares the model's P(over) with the consensus fair price. As with game markets, **flags come only from line shopping**: the props model has no market backtest yet, so its disagreements with the market are shown but don't trigger bets. Every props fetch is saved so that test can run once results accumulate.
 
+## Slip builder
+
+`scripts/slip.py` turns the latest daily tables into a betting slip:
+- **Best slip:** every line with 2%+ value at the best price (3+ books) on games not yet started, best first, one side per market, with a quarter-Kelly stake capped at 2% of bankroll. On most days the honest answer is one bet or none.
+- **Slip checker** (`--check`): legs in plain text (`"ORL ML"`, `"bitadze u7.5 pts"`, `"CHI@ORL over 221.5"`). It shows each leg's fair chance and value, the chance all legs hit, the fair parlay odds, and the value at the odds the book offers (`--price`). Same-game legs are flagged: their outcomes are linked, so the independent-legs math doesn't hold and no stake is suggested.
+- `--list TEXT` finds lines; `--refresh` reruns both daily scripts first.
+
 ## Tracking (Phase 6)
 
 Every daily run logs to `data/tracking/` (personal, gitignored):
@@ -256,6 +265,7 @@ src/nba_model/
   odds/pricing.py              American odds, no-vig probabilities, EV, Kelly, market anchoring
   odds/odds_api.py             The Odds API client (game odds and props); saves every snapshot
   odds/ev_table.py             daily table: consensus fair price, best price, EV, flags
+  odds/slip.py                 slip builder: bet board, staking, parlay checker
   predict/upcoming.py          features and predictions for unplayed games
   predict/props_upcoming.py    live player projections and the props table
   tracking/log.py              prediction and bet logs, grading, CLV, summaries
@@ -269,9 +279,10 @@ scripts/
   daily_ev.py                  daily +EV table (game markets)
   backtest_props.py            Phase 5: player-prop models
   daily_props.py               daily player-props table
+  slip.py                      best slip and parlay checker
   log_bet.py                   record a bet you placed
   track.py                     Phase 6: grade, ROI, CLV, calibration charts
 notebooks/                     01_data_pipeline ... 07_tracking
 reports/                       backtest metrics, parameters and charts
-tests/                         50 unit tests
+tests/                         54 unit tests
 ```
