@@ -68,3 +68,36 @@ def test_parlay_math_and_same_game_warning():
     # no price entered -> product of best prices
     pc2 = check_parlay(b, ["DAL ML", "ORL ML"], bankroll=100)
     assert pc2.price == pytest.approx((2.2 * (1 + 100 / 300) - 1) * 100)
+
+
+def test_build_parlay_one_leg_per_game():
+    from nba_model.odds.slip import build_parlay
+    b = board(_ev(), _props())
+    v = build_parlay(b, 2, bankroll=100, goal="value", now=NOW)
+    assert v.legs["matchup"].nunique() == 2 and v.same_game == []
+    assert set(v.legs["label"]) == {"POR ML", "Goga Bitadze Under 7.5 pts"}   # best value in each game
+    s = build_parlay(b, 2, bankroll=100, goal="safe", now=NOW)
+    assert set(s.legs["label"]) == {"ORL ML", "DAL ML"}                       # most likely line per game
+    assert s.p_true == pytest.approx(0.74 * 0.53)
+    assert build_parlay(b, 3, bankroll=100, now=NOW) is None                   # only 2 games
+
+
+def test_typical_price_keeps_edge_legs_at_real_price():
+    from nba_model.odds.slip import TYPICAL_MARGIN, build_parlay
+    b = board(_ev(), _props())
+    s = build_parlay(b, 2, bankroll=100, goal="safe", now=NOW)
+    # ORL ML (-300, 74%) has no edge -> typical margin; DAL ML (+120, 53%) has one -> real price 2.2
+    m = TYPICAL_MARGIN["game"]
+    expected_dec = 1 / (0.74 * (1 + m)) * 2.2
+    assert s.n_edge == 1
+    assert 1 + s.typical_price / 100 == pytest.approx(expected_dec)
+    assert s.ev_typical == pytest.approx(0.74 * 0.53 * expected_dec - 1)
+    # Same legs with no edge anywhere: both at typical margins -> negative value, no stake
+    no_edge = s.legs.assign(ev=0.0)
+    from nba_model.odds.slip import parlay_from_rows
+    ne = parlay_from_rows(no_edge, bankroll=100)
+    assert 1 + ne.typical_price / 100 == pytest.approx(1 / (0.74 * (1 + m)) / (0.53 * (1 + m)))
+    assert ne.n_edge == 0 and ne.ev_typical < 0 and ne.stake == 0
+    v = build_parlay(b, 2, bankroll=100, goal="value", now=NOW)
+    assert v.n_edge == 2                                                       # both legs clear 2% here
+    assert v.typical_price == pytest.approx(v.price)                           # so both keep real prices

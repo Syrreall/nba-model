@@ -37,6 +37,7 @@ python scripts/daily_ev.py               # refresh data, game odds (3 credits), 
 python scripts/daily_props.py --games 2  # player props for the next 2 games (4 credits a game), log
 python scripts/slip.py                   # best slip: +EV bets ranked, with quarter-Kelly stakes
 python scripts/slip.py --check "ORL -8.5" "DAL ML" --price +260   # is this parlay worth it?
+python scripts/slip.py --legs 2 3 6      # best 2-, 3- and 6-leg slips and their chance of hitting
 python scripts/log_bet.py --date 2026-12-10 --matchup "NYK @ CHA" --market spreads --side NYK --line -4.5 --price -110
 python scripts/track.py                  # next day: grade bets and logged lines, ROI, CLV, charts
 ```
@@ -229,6 +230,7 @@ Every player-game gets pre-game features: recent averages and per-minute rates, 
 `scripts/slip.py` turns the latest daily tables into a betting slip:
 - **Best slip:** every line with 2%+ value at the best price (3+ books) on games not yet started, best first, one side per market, with a quarter-Kelly stake capped at 2% of bankroll. On most days the honest answer is one bet or none.
 - **Slip checker** (`--check`): legs in plain text (`"ORL ML"`, `"bitadze u7.5 pts"`, `"CHI@ORL over 221.5"`). It shows each leg's fair chance and value, the chance all legs hit, the fair parlay odds, and the value at the odds the book offers (`--price`). Same-game legs are flagged: their outcomes are linked, so the independent-legs math doesn't hold and no stake is suggested.
+- **N-leg slips** (`--legs 2 3 6`): the best parlay of each size from different games, by highest value and by highest chance of hitting. Each shows the chance all legs hit, fair odds, the estimated payout at one book (legs with their own edge at their real price, the rest at typical margins of 4.5% for games and 7% for props) and how many legs have an edge of their own. On a typical slate every size loses value once legs without an edge are added: a 6-leg "safe" slip of favorites hits about 10% of the time and gives up about 23% of the stake on average.
 - `--list TEXT` finds lines; `--refresh` reruns both daily scripts first.
 
 ## Tracking (Phase 6)
@@ -284,5 +286,5 @@ scripts/
   track.py                     Phase 6: grade, ROI, CLV, calibration charts
 notebooks/                     01_data_pipeline ... 07_tracking
 reports/                       backtest metrics, parameters and charts
-tests/                         54 unit tests
+tests/                         56 unit tests
 ```

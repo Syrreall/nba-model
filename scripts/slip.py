@@ -6,6 +6,8 @@
     python scripts/slip.py --list bitadze           # find lines (labels to use with --check)
     python scripts/slip.py --check "ORL ML" "bitadze under 7.5 pts"
     python scripts/slip.py --check "ORL -8.5" "DAL ML" --price +260    # odds the book offers
+    python scripts/slip.py --legs 3                 # best 3-leg parlay: chance it hits, payout, value
+    python scripts/slip.py --legs 2 3 6 --goal safe # most likely 2-, 3- and 6-leg parlays
 
 Reads the newest data/odds/daily/ev_*.csv and props_*.csv. Bets are "+EV" when the
 best available price beats the market's fair probability by 2%+ (3+ books), the
@@ -26,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd  # noqa: E402
 
 from nba_model.config import DATA_DIR  # noqa: E402
-from nba_model.odds.slip import best_bets, board, check_parlay  # noqa: E402
+from nba_model.odds.slip import GOALS, best_bets, board, build_parlay, check_parlay  # noqa: E402
 
 DAILY = DATA_DIR / "odds" / "daily"
 STALE_HOURS = 3
@@ -118,6 +120,47 @@ def show_check(b: pd.DataFrame, legs: list[str], bankroll: float, price: float |
               "Skip it, or bet only the legs with positive value alone.")
 
 
+def _one_in(p: float) -> str:
+    return f"about 1 in {1 / p:.0f}" if p < 0.5 else f"{p:.0%}"
+
+
+def show_legs(b: pd.DataFrame, ns: list[int], goals: list[str], bankroll: float) -> None:
+    summary = []
+    for n in ns:
+        for goal in goals:
+            pc = build_parlay(b, n, bankroll, goal)
+            title = f"{n}-LEG SLIP: {GOALS[goal]}"
+            if pc is None:
+                print(f"\n=== {title} ===\n  Only {b['matchup'].nunique()} games available; can't build {n} legs "
+                      "from different games.")
+                continue
+            print(f"\n=== {title} ===")
+            for i, r in enumerate(pc.legs.itertuples(), 1):
+                model = f"model {r.p_model:.0%}" if pd.notna(r.p_model) else "no model view"
+                print(f"  {i}. {r.label:32s} {_fmt_price(r.price):>5s} {r.book:12s} hits {r.p_bet:.0%} "
+                      f"({model})  [{r.matchup}]")
+            model = f"; the model says {pc.p_model:.1%}" if pd.notna(pc.p_model) else ""
+            print(f"  Chance all {n} hit: {pc.p_true:.1%} ({_one_in(pc.p_true)}){model}")
+            print(f"  Fair odds {_fmt_price(pc.fair_price)}. A typical book pays about "
+                  f"{_fmt_price(pc.typical_price)} (value {pc.ev_typical:+.1%}); shopping every leg's best "
+                  f"price would pay {_fmt_price(pc.price)} ({pc.ev:+.1%}), but one parlay can't mix books.")
+            print(f"  Legs with an edge of their own: {pc.n_edge} of {n}.")
+            if pc.ev_typical > 0:
+                print(f"  Verdict: positive value at a typical book. Suggested stake {_money(pc.stake, bankroll)}.")
+            else:
+                print(f"  Verdict: on average you lose about {-pc.ev_typical:.0%} of what you stake. "
+                      "Check your book's actual odds with --check ... --price.")
+            summary.append({"legs": n, "goal": goal, "hit chance": f"{pc.p_true:.1%}",
+                            "typical pays": _fmt_price(pc.typical_price), "value": f"{pc.ev_typical:+.1%}",
+                            "legs with edge": f"{pc.n_edge}/{n}"})
+    if len(summary) > 1:
+        print("\nSummary:")
+        print(pd.DataFrame(summary).to_string(index=False))
+    print("\nLegs are from different games, so the chances multiply. Each extra leg multiplies in the "
+          "book's margin again;\nany leg without its own edge makes the parlay worse. Model estimates, "
+          "not betting advice.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bankroll", type=float, default=100, help="bankroll (default 100 = stakes in units)")
@@ -126,6 +169,9 @@ def main() -> None:
     ap.add_argument("--list", nargs="?", const="", metavar="TEXT", help="list lines (optionally matching TEXT)")
     ap.add_argument("--check", nargs="+", metavar="LEG", help="legs of a slip to evaluate")
     ap.add_argument("--price", type=float, help="with --check: the parlay odds the book offers, e.g. +260")
+    ap.add_argument("--legs", nargs="+", type=int, metavar="N", help="build the best N-leg parlay(s), e.g. 2 3 6")
+    ap.add_argument("--goal", choices=["value", "safe", "both"], default="both",
+                    help="with --legs: highest value, highest chance of hitting, or both (default)")
     a = ap.parse_args()
 
     if a.refresh:
@@ -139,6 +185,8 @@ def main() -> None:
         hits = b[[all(w in s.split() for w in want) for s in b["search"]]]
         cols = ["label", "matchup", "price", "book", "p_bet", "ev"]
         print(hits[cols].assign(p_bet=hits.p_bet.round(3), ev=hits.ev.round(3)).to_string(index=False))
+    elif a.legs:
+        show_legs(b, a.legs, ["value", "safe"] if a.goal == "both" else [a.goal], a.bankroll)
     elif a.check:
         show_check(b, a.check, a.bankroll, a.price)
     else:

@@ -23,6 +23,10 @@ from nba_model.odds.pricing import american_to_decimal, decimal_to_american, exp
 
 STAT_NAMES = {"pts": "pts", "reb": "reb", "ast": "ast", "fg3m": "threes"}
 MAX_STAKE = 0.02   # never suggest more than 2% of bankroll on one slip
+# Typical bookmaker margin per two-way line: -110/-110 on game lines (4.5%), about
+# -115/-115 on player props (7%). Used to estimate what one book would pay for a parlay.
+TYPICAL_MARGIN = {"game": 0.045, "prop": 0.07}
+EDGE_EV, EDGE_BOOKS = 0.02, 3
 
 
 def _tokens(s: str) -> list[str]:
@@ -123,10 +127,17 @@ class ParlayCheck:
     ev: float
     stake: float
     same_game: list[str]
+    typical_price: float = np.nan   # estimated single-book parlay odds (typical margins)
+    ev_typical: float = np.nan
+    n_edge: int = 0                 # legs with an edge of their own (2%+ at 3+ books)
 
 
 def check_parlay(b: pd.DataFrame, legs: list[str], bankroll: float, price: float | None = None) -> ParlayCheck:
-    rows = pd.DataFrame([find_leg(b, leg) for leg in legs])
+    return parlay_from_rows(pd.DataFrame([find_leg(b, leg) for leg in legs]), bankroll, price)
+
+
+def parlay_from_rows(rows: pd.DataFrame, bankroll: float, price: float | None = None) -> ParlayCheck:
+    rows = rows.reset_index(drop=True)
     p = float(np.prod(rows["p_bet"]))
     pm = float(np.prod(rows["p_model"])) if rows["p_model"].notna().all() else np.nan
     if price is None:
@@ -137,5 +148,44 @@ def check_parlay(b: pd.DataFrame, legs: list[str], bankroll: float, price: float
     dup = rows["matchup"].value_counts()
     same = list(dup[dup > 1].index) if len(rows) > 1 else []
     ev = float(expected_value(p, price))
-    st = 0.0 if same else float(stake(p, price, bankroll))
-    return ParlayCheck(rows, p, pm, price, source, float(decimal_to_american(1 / p)), ev, st, same)
+    # Estimated single-book payout: a leg with its own edge keeps its best price (you'd
+    # place the parlay at that book); every other leg is priced at a typical margin.
+    edge = (rows["ev"] >= EDGE_EV) & (rows["n_books"] >= EDGE_BOOKS)
+    margin = rows["kind"].map(TYPICAL_MARGIN).fillna(TYPICAL_MARGIN["prop"])
+    leg_dec = np.where(edge, american_to_decimal(rows["price"].astype(float)), 1 / (rows["p_bet"] * (1 + margin)))
+    typical = float(decimal_to_american(float(np.prod(leg_dec))))
+    ev_typ = float(expected_value(p, typical))
+    n_edge = int(edge.sum())
+    # Stake on the price that will actually be paid: the entered price if given, else the typical one.
+    ev_for_stake = ev if source == "price you entered" else ev_typ
+    st = 0.0 if same or ev_for_stake <= 0 else float(stake(p, price if source == "price you entered" else typical,
+                                                           bankroll))
+    return ParlayCheck(rows, p, pm, price, source, float(decimal_to_american(1 / p)), ev, st, same,
+                       typical, ev_typ, n_edge)
+
+
+GOALS = {
+    "value": "highest expected value",
+    "safe": "highest chance of hitting",
+}
+
+
+def build_parlay(b: pd.DataFrame, n: int, bankroll: float, goal: str = "value", min_books: int = 3,
+                 now: pd.Timestamp | None = None) -> ParlayCheck | None:
+    """Best n-leg parlay, one leg per game (so legs are independent).
+
+    goal="value": maximize expected value. With independent legs the parlay's value is
+      prod(1 + leg value) - 1, so the best parlay takes each game's highest-value line
+      and the n best games.
+    goal="safe": maximize the chance of hitting (product of leg chances): each game's
+      most likely line, the n most likely games. Usually heavy favorites, short payouts
+      and negative value.
+    Returns None when fewer than n games are available.
+    """
+    now = now or pd.Timestamp.now(tz="UTC")
+    d = b[(b["n_books"] >= min_books) & ~(b["tip"] <= now) & b["price"].notna() & b["p_bet"].notna()]
+    key = "ev" if goal == "value" else "p_bet"
+    per_game = d.sort_values(key, ascending=False).drop_duplicates("matchup")
+    if len(per_game) < n:
+        return None
+    return parlay_from_rows(per_game.head(n), bankroll)
